@@ -17,7 +17,7 @@ PASTA_ANP = (
     "https://www.gov.br/anp/pt-br/centrais-de-conteudo/"
     "dados-abertos/arquivos/shpc/dsan"
 )
-PRODUTO = "GASOLINA" 
+PRODUTO = "GASOLINA"  
 
 CABECALHO = {
     "User-Agent": (
@@ -60,7 +60,7 @@ def achar_link(html: str, mes: int, url_base: str = "") -> str | None:
             candidatos.append(urljoin(url_base, url))
     if not candidatos:
         return None
- 
+    
     return sorted(set(candidatos))[0]
 
 
@@ -123,11 +123,11 @@ def tratar(bruto: pd.DataFrame) -> pd.DataFrame:
     )
     df = df[df["produto"].str.strip().str.upper() == PRODUTO].copy()
 
-   
+    
     df["preco"] = pd.to_numeric(
         df["venda_texto"].str.replace(",", ".", regex=False), errors="coerce"
     )
-   
+    
     df["data"] = pd.to_datetime(df["data_texto"], format="%d/%m/%Y", errors="coerce")
 
     antes = len(df)
@@ -181,6 +181,7 @@ def atualizar_historico(novo: pd.DataFrame, caminho: Path = HISTORICO) -> pd.Dat
     return junto
 
 
+
 def coletar_mes(ano: int, mes: int, sessao: requests.Session) -> pd.DataFrame | None:
     print(f"procurando o arquivo de {mes:02d}/{ano} ...")
     url_pasta = f"{PASTA_ANP}/{ano}"
@@ -200,6 +201,20 @@ def coletar_mes(ano: int, mes: int, sessao: requests.Session) -> pd.DataFrame | 
     return resumir_por_semana(df)
 
 
+def meses_a_verificar(ano: int, mes: int, atras: int) -> list[tuple[int, int]]:
+    """Do mais antigo ao mais novo, incluindo o mes de referencia.
+
+    A ANP publica com atraso: em dezembro, o arquivo de novembro pode ainda
+    nao existir. Olhar so o mes corrente deixaria novembro para tras para
+    sempre, porque na semana seguinte o script ja estaria procurando outro mes.
+    """
+    lista = []
+    for passo in range(atras, -1, -1):
+        total = ano * 12 + (mes - 1) - passo
+        lista.append((total // 12, total % 12 + 1))
+    return lista
+
+
 def main() -> int:
     hoje = date.today()
     analisador = argparse.ArgumentParser(description=__doc__)
@@ -208,34 +223,47 @@ def main() -> int:
     analisador.add_argument(
         "--tudo", action="store_true", help="varre todos os meses do ano"
     )
+    analisador.add_argument(
+        "--meses-atras", type=int, default=2,
+        help="quantos meses anteriores tambem verificar (padrao 2)",
+    )
     args = analisador.parse_args()
 
-    meses = range(1, 13) if args.tudo else [args.mes]
+    if args.tudo:
+        alvos = [(args.ano, mes) for mes in range(1, 13)]
+    else:
+        alvos = meses_a_verificar(args.ano, args.mes, args.meses_atras)
+
     sessao = requests.Session()
     sessao.headers.update(CABECALHO)
 
     resumos = []
-    for mes in meses:
-        if args.ano == hoje.year and mes > hoje.month:
-            break
+    falhou_acesso = False
+    for ano, mes in alvos:
+        if (ano, mes) > (hoje.year, hoje.month):
+            continue
         try:
-            resumo = coletar_mes(args.ano, mes, sessao)
+            resumo = coletar_mes(ano, mes, sessao)
         except requests.HTTPError as erro:
             codigo = erro.response.status_code if erro.response is not None else "?"
             print(f"  falhou com HTTP {codigo}")
+            falhou_acesso = True
             continue
         except requests.RequestException as erro:
             print(f"  falhou na rede: {type(erro).__name__}: {erro}")
+            falhou_acesso = True
             continue
         if resumo is not None:
             resumos.append(resumo)
 
     if not resumos:
         print()
-        print("nada coletado, historico nao foi alterado.")
-        print("listagem com 0 links  -> o site recusou a requisicao")
-        print("listagem com links    -> o padrao de nome dos arquivos mudou")
-        return 1
+        if falhou_acesso:
+            print("nao consegui acessar a fonte. historico mantido como estava.")
+            return 1
+        
+        print("a ANP ainda nao publicou arquivo novo. historico mantido.")
+        return 0
 
     historico = atualizar_historico(pd.concat(resumos, ignore_index=True))
     semanas = historico["inicio_semana"].nunique()
