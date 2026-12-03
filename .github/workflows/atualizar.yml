@@ -1,0 +1,41 @@
+name: Atualizar monitor
+
+on:
+  schedule:
+    # 12:00 UTC de sábado = 9:00 em Brasília.
+    # A ANP publica na sexta às 18h, então sábado de manhã é seguro.
+    - cron: "0 12 * * 6"
+  workflow_dispatch: # permite rodar na mão, pelo botão do site
+
+permissions:
+  contents: write # necessário para o robô commitar de volta
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+
+      - name: Preparar o Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar as dependências
+        run: pip install -r requirements.txt
+
+      - name: Coletar os dados da ANP
+        run: python scripts/coletar.py
+
+      - name: Gerar os gráficos e atualizar o README
+        run: python scripts/publicar.py
+
+      - name: Commitar, se alguma coisa mudou
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dados/historico.csv img README.md
+          git diff --staged --quiet || git commit -m "Atualiza preços da semana"
+          git push
