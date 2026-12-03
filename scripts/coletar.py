@@ -17,8 +17,16 @@ PASTA_ANP = (
     "https://www.gov.br/anp/pt-br/centrais-de-conteudo/"
     "dados-abertos/arquivos/shpc/dsan"
 )
-PRODUTO = "GASOLINA"  
-CABECALHO = {"User-Agent": "monitor-combustivel-anp (github actions)"}
+PRODUTO = "GASOLINA" 
+
+CABECALHO = {
+    "User-Agent": (
+        "monitor-combustivel-anp/1.0 "
+        "(+https://github.com/RaissaAlmeida2001/monitor-combustivel-anp)"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "pt-BR,pt;q=0.9",
+}
 
 
 
@@ -52,6 +60,7 @@ def achar_link(html: str, mes: int, url_base: str = "") -> str | None:
             candidatos.append(urljoin(url_base, url))
     if not candidatos:
         return None
+ 
     return sorted(set(candidatos))[0]
 
 
@@ -78,11 +87,12 @@ def baixar_listagem(ano: int, sessao: requests.Session, max_paginas: int = 8) ->
         resposta = sessao.get(url, timeout=120)
         resposta.raise_for_status()
         links = set(re.findall(r'href="([^"]+)"', resposta.text))
-        if links <= vistos:  
+        if links <= vistos: 
             break
         vistos |= links
         partes.append(resposta.text)
 
+    print(f"  listagem de {ano}: {len(vistos)} links em {len(partes)} pagina(s)")
     _LISTAGEM_EM_CACHE[ano] = "\n".join(partes)
     return _LISTAGEM_EM_CACHE[ano]
 
@@ -113,9 +123,11 @@ def tratar(bruto: pd.DataFrame) -> pd.DataFrame:
     )
     df = df[df["produto"].str.strip().str.upper() == PRODUTO].copy()
 
+   
     df["preco"] = pd.to_numeric(
         df["venda_texto"].str.replace(",", ".", regex=False), errors="coerce"
     )
+   
     df["data"] = pd.to_datetime(df["data_texto"], format="%d/%m/%Y", errors="coerce")
 
     antes = len(df)
@@ -208,14 +220,21 @@ def main() -> int:
             break
         try:
             resumo = coletar_mes(args.ano, mes, sessao)
+        except requests.HTTPError as erro:
+            codigo = erro.response.status_code if erro.response is not None else "?"
+            print(f"  falhou com HTTP {codigo}")
+            continue
         except requests.RequestException as erro:
-            print(f"  falhou: {erro}")
+            print(f"  falhou na rede: {type(erro).__name__}: {erro}")
             continue
         if resumo is not None:
             resumos.append(resumo)
 
     if not resumos:
-        print("nada coletado, historico nao foi alterado")
+        print()
+        print("nada coletado, historico nao foi alterado.")
+        print("listagem com 0 links  -> o site recusou a requisicao")
+        print("listagem com links    -> o padrao de nome dos arquivos mudou")
         return 1
 
     historico = atualizar_historico(pd.concat(resumos, ignore_index=True))
