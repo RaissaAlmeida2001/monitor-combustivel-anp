@@ -1,3 +1,13 @@
+"""Gera os graficos e reescreve a secao de dados do README.
+
+Uso:
+    python scripts/publicar.py
+
+Le dados/historico.csv, desenha img/evolucao_nacional.png e img/por_estado.png,
+e troca o trecho do README entre os marcadores INICIO_MONITOR e FIM_MONITOR.
+"""
+
+from datetime import date
 from pathlib import Path
 
 import matplotlib
@@ -60,7 +70,7 @@ def grafico_evolucao(nacional: pd.DataFrame) -> None:
     ax.fill_between(range(len(semanas)), precos, min(precos) - 0.05,
                     color=AZUL, alpha=0.08)
 
-   
+    # marca so o primeiro e o ultimo ponto, que sao os que o leitor compara
     for posicao, cor in ((0, TXT2), (len(semanas) - 1, TXT)):
         ax.plot(posicao, precos[posicao], "o", ms=6, color=AZUL,
                 mec="#ffffff", mew=1.5)
@@ -73,7 +83,7 @@ def grafico_evolucao(nacional: pd.DataFrame) -> None:
     ax.yaxis.grid(True, color=GRID, lw=1)
     ax.set_axisbelow(True)
 
-
+    # um rotulo a cada 4 semanas, senao o eixo vira borrao
     passo = max(1, len(semanas) // 12)
     marcas = list(range(0, len(semanas), passo))
     ax.set_xticks(marcas)
@@ -198,6 +208,19 @@ def main() -> None:
     caro = semana.loc[semana["preco_medio"].idxmax()]
     barato = semana.loc[semana["preco_medio"].idxmin()]
 
+    # a ANP publica os arquivos por mes e com atraso, entao o dado mais recente
+    # costuma estar algumas semanas atras: dizer isso evita parecer desatualizado
+    hoje = date.today()
+    atraso = (hoje - date.fromisoformat(data)).days // 7
+    if atraso <= 1:
+        nota_atraso = ""
+    else:
+        nota_atraso = (
+            f"\n> Esta é a semana mais recente publicada pela ANP, {atraso} semanas atrás. "
+            f"A pesquisa é semanal, mas os arquivos saem por mês e com defasagem. "
+            f"Verificado em {hoje.strftime('%d/%m/%Y')}.\n"
+        )
+
     postos = f"{int(ultima['postos']):,}".replace(",", ".")  # milhar com ponto
     reais_caro = f"R$ {caro['preco_medio']:.2f}".replace(".", ",")
     reais_barato = f"R$ {barato['preco_medio']:.2f}".replace(".", ",")
@@ -205,7 +228,7 @@ def main() -> None:
 
     conteudo = f"""
 **Semana de {data[8:10]}/{data[5:7]}/{data[:4]}** · {postos} postos pesquisados em {int(ultima['estados'])} estados
-
+{nota_atraso}
 | | |
 |---|---|
 | Preço médio nacional | **{preco}** ({frase_variacao}) |

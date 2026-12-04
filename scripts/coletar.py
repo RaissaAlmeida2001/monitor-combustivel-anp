@@ -1,3 +1,11 @@
+"""Baixa o Levantamento de Precos de Combustiveis da ANP e atualiza o historico.
+
+Uso:
+    python scripts/coletar.py                # mes corrente
+    python scripts/coletar.py --mes 10       # um mes especifico do ano corrente
+    python scripts/coletar.py --tudo         # todos os meses do ano (carga inicial)
+"""
+
 import argparse
 import re
 import sys
@@ -17,8 +25,8 @@ PASTA_ANP = (
     "https://www.gov.br/anp/pt-br/centrais-de-conteudo/"
     "dados-abertos/arquivos/shpc/dsan"
 )
-PRODUTO = "GASOLINA"  
-
+PRODUTO = "GASOLINA"  # exato: nao inclui GASOLINA ADITIVADA
+# Um robo bem-comportado se identifica e diz onde encontrar quem o roda.
 CABECALHO = {
     "User-Agent": (
         "monitor-combustivel-anp/1.0 "
@@ -29,7 +37,9 @@ CABECALHO = {
 }
 
 
-
+# ---------------------------------------------------------------------------
+# Descoberta do arquivo (a parte que lida com os nomes bagunçados da ANP)
+# ---------------------------------------------------------------------------
 def normalizar(texto: str) -> str:
     """Minusculas, sem acento e sem pontuacao.
 
@@ -60,7 +70,7 @@ def achar_link(html: str, mes: int, url_base: str = "") -> str | None:
             candidatos.append(urljoin(url_base, url))
     if not candidatos:
         return None
-    
+    # pode haver o mesmo arquivo linkado duas vezes na pagina
     return sorted(set(candidatos))[0]
 
 
@@ -75,7 +85,7 @@ def baixar_listagem(ano: int, sessao: requests.Session, max_paginas: int = 8) ->
     inteiro nao cabe numa pagina: sem percorrer a paginacao, o script so
     enxerga ate julho.
     """
-    if ano in _LISTAGEM_EM_CACHE:  
+    if ano in _LISTAGEM_EM_CACHE:  # --tudo chama 12 vezes; baixa so na primeira
         return _LISTAGEM_EM_CACHE[ano]
 
     url_pasta = f"{PASTA_ANP}/{ano}"
@@ -87,7 +97,7 @@ def baixar_listagem(ano: int, sessao: requests.Session, max_paginas: int = 8) ->
         resposta = sessao.get(url, timeout=120)
         resposta.raise_for_status()
         links = set(re.findall(r'href="([^"]+)"', resposta.text))
-        if links <= vistos: 
+        if links <= vistos:  # a pagina nao trouxe nada novo: acabou
             break
         vistos |= links
         partes.append(resposta.text)
@@ -109,7 +119,9 @@ def ler_csv_anp(conteudo: bytes) -> pd.DataFrame:
     raise RuntimeError("nao consegui ler o arquivo em latin-1 nem em utf-8")
 
 
-
+# ---------------------------------------------------------------------------
+# Tratamento e agregacao
+# ---------------------------------------------------------------------------
 def tratar(bruto: pd.DataFrame) -> pd.DataFrame:
     """Converte texto em numero e data, e fica so com o produto de interesse."""
     df = bruto.rename(
@@ -123,11 +135,11 @@ def tratar(bruto: pd.DataFrame) -> pd.DataFrame:
     )
     df = df[df["produto"].str.strip().str.upper() == PRODUTO].copy()
 
-    
+    # 6,29 vira 6.29; sem isso o preco fica texto e qualquer media falha
     df["preco"] = pd.to_numeric(
         df["venda_texto"].str.replace(",", ".", regex=False), errors="coerce"
     )
-    
+    # DD/MM/AAAA; sem format explicito o pandas adivinha e erra em dia <= 12
     df["data"] = pd.to_datetime(df["data_texto"], format="%d/%m/%Y", errors="coerce")
 
     antes = len(df)
@@ -181,7 +193,7 @@ def atualizar_historico(novo: pd.DataFrame, caminho: Path = HISTORICO) -> pd.Dat
     return junto
 
 
-
+# ---------------------------------------------------------------------------
 def coletar_mes(ano: int, mes: int, sessao: requests.Session) -> pd.DataFrame | None:
     print(f"procurando o arquivo de {mes:02d}/{ano} ...")
     url_pasta = f"{PASTA_ANP}/{ano}"
@@ -261,7 +273,7 @@ def main() -> int:
         if falhou_acesso:
             print("nao consegui acessar a fonte. historico mantido como estava.")
             return 1
-        
+        # a ANP ainda nao publicou: isso e normal, nao e falha do pipeline
         print("a ANP ainda nao publicou arquivo novo. historico mantido.")
         return 0
 
