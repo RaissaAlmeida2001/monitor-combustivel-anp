@@ -9,7 +9,7 @@ Este repositório se atualiza sozinho. Todo sábado de manhã um robô verifica 
 <!-- INICIO_MONITOR -->
 **Semana de 30/11/2026** · 2.161 postos pesquisados em 27 estados
 
-> Esta é a semana mais recente publicada pela ANP, 2 semanas atrás. A pesquisa é semanal, mas os arquivos saem por mês e com defasagem. Verificado em 19/12/2026.
+> Esta é a semana mais recente publicada pela ANP, 3 semanas atrás. A pesquisa é semanal, mas os arquivos saem por mês e com defasagem. Verificado em 26/12/2026.
 
 | | |
 |---|---|
